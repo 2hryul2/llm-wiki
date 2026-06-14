@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "llmwiki-ui",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["D:\\source\\llm-wiki\\tools\\serve_ui.py"],
+      "port": 8744
+    }
+  ]
+}

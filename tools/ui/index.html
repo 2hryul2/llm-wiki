@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM wiki — 지식 그래프 탐색기</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; }
+  body { background:#f4f5f7; color:#1f2937; }
+  .app { max-width:1500px; margin:0 auto; padding:18px; }
+  header.top { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  header.top h1 { font-size:18px; font-weight:800; color:#0046ff; }
+  header.top .sub { font-size:12px; color:#6b7280; }
+  header.top .stats { margin-left:auto; font-size:12px; color:#6b7280; }
+  .searchbar { display:flex; gap:8px; margin-bottom:12px; }
+  .searchbar input { flex:1; padding:11px 14px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; }
+  .searchbar input:focus { outline:none; border-color:#0046ff; box-shadow:0 0 0 3px rgba(0,70,255,.1); }
+  .btn { padding:11px 18px; background:#0046ff; color:#fff; border:none; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; }
+  .btn:hover { background:#0039cc; }
+  .layout { display:grid; grid-template-columns:1fr 430px; gap:14px; align-items:start; }
+  @media (max-width:1100px){ .layout { grid-template-columns:1fr; } }
+  .panel { background:#fff; border:1px solid #eef0f3; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+  .panelhead { padding:10px 14px; border-bottom:1px solid #f0f1f3; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13px; font-weight:700; }
+  .panelhead .hint { font-size:11px; color:#9ca3af; font-weight:400; margin-left:auto; }
+  /* 그래프 */
+  #graph { width:100%; height:600px; display:block; border-radius:0 0 12px 12px; background:radial-gradient(circle at 50% 40%,#fbfcff,#f4f6fb); cursor:grab; }
+  #graph.grabbing { cursor:grabbing; }
+  .edge { stroke-width:1.4; fill:none; }
+  .edge-synonym { stroke:#9333ea; stroke-width:2; }
+  .edge-broader { stroke:#2563eb; stroke-width:1.8; }
+  .edge-narrower { stroke:#059669; stroke-width:1.6; }
+  .edge-related { stroke:#9ca3af; stroke-dasharray:5 4; }
+  .edge-evidence { stroke:#f59e0b; stroke-dasharray:3 4; stroke-width:1.6; }
+  .edge.hot { stroke:#0046ff !important; stroke-width:3.4 !important; stroke-dasharray:none !important; }
+  .node circle { stroke:#fff; stroke-width:2; cursor:pointer; transition:filter .15s; }
+  .node.filled circle { fill:#0046ff; }
+  .node.stub circle { fill:#cbd5e1; stroke:#94a3b8; }
+  .node text { font-size:10px; font-weight:600; fill:#334155; pointer-events:none; text-anchor:middle; }
+  .node.dim { opacity:.18; }
+  .node.hit circle { filter:drop-shadow(0 0 9px rgba(0,70,255,.85)); }
+  .node.sel circle { stroke:#0046ff; stroke-width:3.5; filter:drop-shadow(0 0 7px rgba(0,70,255,.55)); }
+  .legend { display:flex; gap:12px; flex-wrap:wrap; padding:8px 14px; font-size:11px; color:#6b7280; border-top:1px solid #f0f1f3; }
+  .legend b { display:inline-block; width:18px; height:0; border-top-width:3px; border-top-style:solid; vertical-align:middle; margin-right:4px; }
+  .filters { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12px; }
+  .filters label { cursor:pointer; }
+  .filters select { padding:4px 8px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; }
+  /* 탭 */
+  .tabs { display:flex; border-bottom:1px solid #f0f1f3; }
+  .tabs button { flex:1; padding:11px; background:#fff; border:none; border-bottom:2px solid transparent; font-size:13px; font-weight:600; color:#6b7280; cursor:pointer; }
+  .tabs button.on { color:#0046ff; border-bottom-color:#0046ff; }
+  .tabbody { padding:14px; max-height:620px; overflow:auto; }
+  /* 카드 */
+  .badge { display:inline-block; font-size:10px; padding:2px 8px; border-radius:999px; font-weight:700; }
+  .badge.filled { background:#e0e7ff; color:#0046ff; } .badge.stub { background:#f1f5f9; color:#64748b; }
+  .card h2 { font-size:17px; margin:6px 0; } .card h4 { font-size:13px; margin:14px 0 6px; color:#0046ff; }
+  .card blockquote { border-left:3px solid #0046ff; background:#f8faff; padding:8px 12px; margin:8px 0; font-size:13px; color:#374151; border-radius:0 6px 6px 0; }
+  .card p { font-size:13px; line-height:1.7; margin:6px 0; } .card ul { margin:6px 0 6px 18px; font-size:13px; line-height:1.7; }
+  .card code { background:#f1f5f9; padding:1px 5px; border-radius:4px; font-family:Consolas,monospace; font-size:12px; }
+  .wl { color:#0046ff; text-decoration:none; border-bottom:1px dotted #93c5fd; cursor:pointer; }
+  .wl:hover { background:#eff6ff; }
+  .rel { font-size:12px; margin:3px 0; } .rel .t { display:inline-block; width:34px; color:#9ca3af; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  .chip { font-size:11px; padding:3px 9px; border-radius:999px; background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; cursor:pointer; }
+  .chip:hover { background:#c7d2fe; }
+  .muted { color:#9ca3af; font-size:12px; }
+  /* 챗 */
+  .chat-log { display:flex; flex-direction:column; gap:10px; min-height:200px; }
+  .msg { font-size:13px; line-height:1.7; padding:10px 12px; border-radius:10px; white-space:pre-wrap; }
+  .msg.u { background:#0046ff; color:#fff; align-self:flex-end; max-width:85%; }
+  .msg.a { background:#f3f4f6; color:#1f2937; align-self:flex-start; max-width:95%; }
+  .msg .path { margin-top:8px; font-size:11px; color:#6b7280; border-top:1px dashed #d1d5db; padding-top:6px; }
+  .chat-in { display:flex; gap:8px; margin-top:12px; }
+  .chat-in input { flex:1; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>LLM wiki</h1><span class="sub">지식 그래프 탐색기 · Graphify + Ollama RAG</span>
+    <span class="stats" id="stats">로딩…</span>
+  </header>
+
+  <div class="searchbar">
+    <input id="q" placeholder="검색 (예: 로컬, 코덱시안, 스킬) — 동의어 자동매칭" autocomplete="off">
+    <button class="btn" id="qbtn">검색</button>
+  </div>
+
+  <div class="layout">
+    <!-- 그래프 -->
+    <section class="panel">
+      <div class="panelhead">지식 그래프
+        <div class="filters" style="margin-left:12px">
+          <label><input type="checkbox" id="f-filled" checked> filled</label>
+          <label><input type="checkbox" id="f-stub" checked> stub</label>
+          <select id="f-tag"><option value="">전체 태그</option></select>
+        </div>
+        <span class="hint">노드 클릭=카드 · 드래그=이동 · 휠=줌</span>
+      </div>
+      <svg id="graph"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <!-- 우측 패널 -->
+    <section class="panel">
+      <div class="tabs">
+        <button class="on" data-tab="card">📄 카드</button>
+        <button data-tab="chat">💬 Ollama 챗</button>
+      </div>
+      <div class="tabbody" id="tab-card">
+        <div class="muted">그래프에서 노드를 클릭하면 카드가 여기 표시됩니다.</div>
+      </div>
+      <div class="tabbody" id="tab-chat" style="display:none">
+        <div class="chat-log" id="chatlog">
+          <div class="msg a">위키 내용을 근거로 답합니다(로컬 Ollama). 예: "GPU 없이 로컬 LLM 돌리려면?"</div>
+        </div>
+        <div class="chat-in">
+          <input id="chatq" placeholder="질문 입력 후 Enter" autocomplete="off">
+          <button class="btn" id="chatbtn">전송</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const api = async (p,opt) => (await fetch(p,opt)).json();
+
+const EDGE_KO = {synonym:"동의어",broader:"상위",narrower:"하위",related:"관련",evidence:"근거"};
+let G, NODES=[], EDGES=[], BYID={}, SEL=null;
+const SVG=$("#graph"), VP=$("#viewport");
+let view={x:0,y:0,k:1};
+
+// ---------- 로드 ----------
+async function boot(){
+  G = await api("/api/graph");
+  $("#stats").textContent = `노드 ${G.stats.nodes} · 엣지 ${G.stats.edges} · filled ${G.stats.nodes-G.stats.stubs} / stub ${G.stats.stubs}`;
+  // 범례
+  $("#legend").innerHTML = Object.keys(EDGE_KO).map(t=>{
+    const c=getComputedStyle(document.documentElement);
+    const colors={synonym:"#9333ea",broader:"#2563eb",narrower:"#059669",related:"#9ca3af",evidence:"#f59e0b"};
+    return `<span><b style="border-top-color:${colors[t]}"></b>${EDGE_KO[t]}</span>`;
+  }).join("") + ` &nbsp; <span>● <span style="color:#0046ff">filled</span></span><span>● <span style="color:#94a3b8">stub</span></span>`;
+  // 태그 필터 옵션
+  const tags=[...new Set(G.nodes.flatMap(n=>n.tags||[]))].sort();
+  $("#f-tag").innerHTML='<option value="">전체 태그</option>'+tags.map(t=>`<option>${esc(t)}</option>`).join("");
+  buildGraph();
+}
+
+function buildGraph(){
+  const deg={}; G.edges.forEach(e=>{deg[e.from]=(deg[e.from]||0)+1;deg[e.to]=(deg[e.to]||0)+1;});
+  const W=SVG.clientWidth||900, H=600, cx=W/2, cy=H/2;
+  NODES = G.nodes.map((n,i)=>{
+    const a=i/G.nodes.length*Math.PI*2, r=180+Math.random()*120;
+    return {...n, x:cx+Math.cos(a)*r, y:cy+Math.sin(a)*r, vx:0, vy:0, deg:deg[n.id]||0, fixed:false};
+  });
+  BYID={}; NODES.forEach(n=>BYID[n.id]=n);
+  EDGES = G.edges.filter(e=>BYID[e.from]&&BYID[e.to]);
+  renderDOM(); applyFilter(); layout();
+}
+
+let elEdges={}, elNodes={};
+function renderDOM(){
+  $("#edges").innerHTML=""; $("#nodes").innerHTML=""; elEdges={}; elNodes={};
+  EDGES.forEach((e,i)=>{
+    const l=document.createElementNS("http://www.w3.org/2000/svg","line");
+    l.setAttribute("class",`edge edge-${e.type}`); $("#edges").appendChild(l); e._el=l;
+  });
+  NODES.forEach(n=>{
+    const g=document.createElementNS("http://www.w3.org/2000/svg","g");
+    g.setAttribute("class",`node ${n.status}`);
+    const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
+    c.setAttribute("r", 6+Math.min(n.deg,8)*1.4);
+    const t=document.createElementNS("http://www.w3.org/2000/svg","text");
+    t.setAttribute("dy", -(10+Math.min(n.deg,8)*1.4)); t.textContent=n.title||n.id;
+    g.appendChild(c); g.appendChild(t); $("#nodes").appendChild(g);
+    n._el=g;
+    g.addEventListener("pointerdown", ev=>startDrag(ev,n));
+    g.addEventListener("click", ev=>{ev.stopPropagation(); selectNode(n.id);});
+    g.addEventListener("mouseenter", ()=>highlight(n.id));
+    g.addEventListener("mouseleave", ()=>highlight(null));
+  });
+}
+
+// ---------- force 시뮬레이션 ----------
+let alpha=1, raf=null;
+function layout(){ alpha=1; if(!raf) raf=requestAnimationFrame(tick); }
+function tick(){
+  const W=SVG.clientWidth||900,H=600,cx=W/2,cy=H/2;
+  const REP=2600, SPR=0.03, LEN=95, GRAV=0.012;
+  for(let i=0;i<NODES.length;i++){
+    const a=NODES[i]; if(a._hidden) continue;
+    for(let j=i+1;j<NODES.length;j++){
+      const b=NODES[j]; if(b._hidden) continue;
+      let dx=a.x-b.x, dy=a.y-b.y, d2=dx*dx+dy*dy||1, d=Math.sqrt(d2);
+      const f=REP/d2; const fx=dx/d*f, fy=dy/d*f;
+      a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;
+    }
+    a.vx+=(cx-a.x)*GRAV; a.vy+=(cy-a.y)*GRAV;
+  }
+  EDGES.forEach(e=>{
+    const a=BYID[e.from],b=BYID[e.to]; if(a._hidden||b._hidden) return;
+    let dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,f=(d-LEN)*SPR;
+    const fx=dx/d*f,fy=dy/d*f; a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;
+  });
+  NODES.forEach(n=>{
+    if(n.fixed||n._hidden) return;
+    n.x+=n.vx*alpha; n.y+=n.vy*alpha; n.vx*=0.82; n.vy*=0.82;
+  });
+  paint(); alpha*=0.985;
+  if(alpha>0.02) raf=requestAnimationFrame(tick); else raf=null;
+}
+function paint(){
+  EDGES.forEach(e=>{const a=BYID[e.from],b=BYID[e.to];
+    e._el.setAttribute("x1",a.x);e._el.setAttribute("y1",a.y);e._el.setAttribute("x2",b.x);e._el.setAttribute("y2",b.y);});
+  NODES.forEach(n=>n._el.setAttribute("transform",`translate(${n.x},${n.y})`));
+}
+
+// ---------- 상호작용 ----------
+function applyView(){ VP.setAttribute("transform",`translate(${view.x},${view.y}) scale(${view.k})`); }
+function toSpace(ev){ const r=SVG.getBoundingClientRect();
+  return {x:(ev.clientX-r.left-view.x)/view.k, y:(ev.clientY-r.top-view.y)/view.k}; }
+
+let drag=null;
+function startDrag(ev,n){ ev.stopPropagation(); n.fixed=true; drag=n; SVG.classList.add("grabbing");
+  const mv=e=>{const p=toSpace(e); n.x=p.x;n.y=p.y; layout();};
+  const up=()=>{drag=null;SVG.classList.remove("grabbing");window.removeEventListener("pointermove",mv);window.removeEventListener("pointerup",up);};
+  window.addEventListener("pointermove",mv);window.addEventListener("pointerup",up);
+}
+// 배경 팬
+SVG.addEventListener("pointerdown",ev=>{ if(ev.target.closest(".node"))return;
+  const sx=ev.clientX,sy=ev.clientY,ox=view.x,oy=view.y; SVG.classList.add("grabbing");
+  const mv=e=>{view.x=ox+(e.clientX-sx);view.y=oy+(e.clientY-sy);applyView();};
+  const up=()=>{SVG.classList.remove("grabbing");window.removeEventListener("pointermove",mv);window.removeEventListener("pointerup",up);};
+  window.addEventListener("pointermove",mv);window.addEventListener("pointerup",up);
+});
+SVG.addEventListener("wheel",ev=>{ev.preventDefault();
+  const f=ev.deltaY<0?1.12:0.89, r=SVG.getBoundingClientRect(), mx=ev.clientX-r.left,my=ev.clientY-r.top;
+  view.x=mx-(mx-view.x)*f; view.y=my-(my-view.y)*f; view.k*=f; applyView();
+},{passive:false});
+
+function highlight(id){
+  if(!id){ NODES.forEach(n=>n._el.classList.remove("dim")); EDGES.forEach(e=>e._el.classList.remove("hot")); restoreSel(); return; }
+  const keep=new Set([id]); EDGES.forEach(e=>{if(e.from===id)keep.add(e.to); if(e.to===id)keep.add(e.from);});
+  NODES.forEach(n=>n._el.classList.toggle("dim", !keep.has(n.id)&&!n._hidden));
+  EDGES.forEach(e=>e._el.classList.toggle("hot", e.from===id||e.to===id));
+}
+function restoreSel(){ NODES.forEach(n=>n._el.classList.toggle("sel", n.id===SEL)); }
+
+function applyFilter(){
+  const ff=$("#f-filled").checked, fs=$("#f-stub").checked, tag=$("#f-tag").value;
+  NODES.forEach(n=>{
+    const okS=(n.status==="filled"&&ff)||(n.status==="stub"&&fs);
+    const okT=!tag||(n.tags||[]).includes(tag);
+    n._hidden=!(okS&&okT); n._el.style.display=n._hidden?"none":"";
+  });
+  EDGES.forEach(e=>{ const h=BYID[e.from]._hidden||BYID[e.to]._hidden; e._el.style.display=h?"none":""; });
+  layout();
+}
+["f-filled","f-stub","f-tag"].forEach(id=>$("#"+id).addEventListener("change",applyFilter));
+
+// ---------- 카드 ----------
+function renderMD(md){
+  if(md.startsWith("---")){ const e=md.indexOf("\n---",3); if(e>=0) md=md.slice(e+4); }
+  const inl = s => esc(s)
+    .replace(/\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g,(m,a)=>`<a class="wl" data-node="${esc(a.trim())}">${esc(a.trim())}</a>`)
+    .replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
+    .replace(/`([^`]+)`/g,"<code>$1</code>");
+  const out=[]; let inUl=false;
+  const closeUl=()=>{ if(inUl){out.push("</ul>");inUl=false;} };
+  md.split("\n").forEach(line=>{
+    if(/^#\s+/.test(line)){ closeUl(); out.push(`<h2>${inl(line.replace(/^#\s+/,""))}</h2>`); }
+    else if(/^##\s+/.test(line)){ closeUl(); out.push(`<h4>${inl(line.replace(/^##\s+/,""))}</h4>`); }
+    else if(/^>\s?/.test(line)){ closeUl(); out.push(`<blockquote>${inl(line.replace(/^>\s?/,""))}</blockquote>`); }
+    else if(/^[-*]\s+/.test(line)){ if(!inUl){out.push("<ul>");inUl=true;} out.push(`<li>${inl(line.replace(/^[-*]\s+/,""))}</li>`); }
+    else if(line.trim()===""){ closeUl(); }
+    else { closeUl(); out.push(`<p>${inl(line)}</p>`); }
+  });
+  closeUl(); return out.join("");
+}
+async function loadCard(id){
+  const d=await api("/api/node?id="+encodeURIComponent(id));
+  if(d.error){ $("#tab-card").innerHTML=`<div class=muted>${esc(d.error)}</div>`; return; }
+  const rel={}; (d.neighbors||[]).forEach(n=>{(rel[n.type]=rel[n.type]||[]).push(n.id);});
+  const relHtml=Object.keys(EDGE_KO).filter(t=>rel[t]).map(t=>
+    `<div class="rel"><span class="t">${EDGE_KO[t]}</span>${rel[t].map(x=>`<a class="wl" data-node="${esc(x)}">${esc(x)}</a>`).join(", ")}</div>`).join("");
+  $("#tab-card").innerHTML=`<div class="card">
+    <span class="badge ${d.status}">${d.status}</span>
+    ${(d.tags||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join(" ")}
+    <div class="card-md">${renderMD(d.markdown||"")}</div>
+    ${relHtml?`<h4>그래프 관계</h4>${relHtml}`:""}
+    <div class="muted" style="margin-top:10px">원본: ${esc(d.path)}</div>
+  </div>`;
+}
+// 위키링크 위임
+$("#tab-card").addEventListener("click",e=>{const a=e.target.closest(".wl");if(a)selectNode(a.dataset.node);});
+
+function selectNode(id){
+  if(!BYID[id]){ // alias 일 수도 → graph에서 직접 못 찾으면 카드만 시도
+    loadCard(id); return; }
+  SEL=id; restoreSel(); showTab("card"); loadCard(id);
+  const n=BYID[id]; // 화면 중앙으로
+  const W=SVG.clientWidth||900; view.k=1.1; view.x=W/2-n.x*view.k; view.y=300-n.y*view.k; applyView();
+}
+
+// ---------- 검색 ----------
+async function doSearch(){
+  const q=$("#q").value.trim(); if(!q) return;
+  const d=await api("/api/search?q="+encodeURIComponent(q));
+  const hitIds=new Set(d.hits.map(h=>h.id));
+  NODES.forEach(n=>n._el.classList.toggle("hit",hitIds.has(n.id)));
+  if(d.hits[0]) selectNode(d.hits[0].id);
+}
+$("#qbtn").addEventListener("click",doSearch);
+$("#q").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch();});
+
+// ---------- 탭/챗 ----------
+function showTab(t){ document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
+  $("#tab-card").style.display=t==="card"?"":"none"; $("#tab-chat").style.display=t==="chat"?"":"none"; }
+document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+
+function addMsg(cls,html){ const d=document.createElement("div"); d.className="msg "+cls; d.innerHTML=html;
+  $("#chatlog").appendChild(d); d.scrollIntoView({block:"end"}); return d; }
+async function doChat(){
+  const q=$("#chatq").value.trim(); if(!q) return; $("#chatq").value="";
+  addMsg("u",esc(q)); const wait=addMsg("a","<span class=muted>Ollama 생각 중…</span>");
+  try{
+    const d=await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q})});
+    const ans = esc(d.answer).replace(/\[\[([^\]]+)\]\]/g,(m,a)=>`<a class="wl" data-node="${esc(a)}">${esc(a)}</a>`);
+    const src = (d.sources||[]).map(s=>`<span class="chip" data-node="${esc(s)}">${esc(s)}</span>`).join(" ");
+    wait.innerHTML = ans + (src?`<div class="chips" style="margin-top:8px">근거: ${src}</div>`:"") + (d.path?`<div class="path">탐색: ${esc(d.path)}</div>`:"");
+  }catch(err){ wait.innerHTML=`<span class=muted>오류: ${esc(err.message)}</span>`; }
+}
+$("#chatbtn").addEventListener("click",doChat);
+$("#chatq").addEventListener("keydown",e=>{if(e.key==="Enter")doChat();});
+// 챗 영역 위키링크/근거 칩 → 그래프 이동
+$("#tab-chat").addEventListener("click",e=>{const a=e.target.closest("[data-node]");if(a)selectNode(a.dataset.node);});
+
+applyView(); boot();
+</script>
+</body>
+</html>
